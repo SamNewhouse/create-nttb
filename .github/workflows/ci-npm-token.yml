@@ -1,0 +1,45 @@
+name: CI - NPM Token
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "bin/**"
+      - "template/**"
+      - "package.json"
+      - "package-lock.json"
+      - "README.md"
+      - "LICENSE"
+      - ".github/workflows/ci-package.yml"
+      - ".github/workflows/ci-npm-token.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check-npm-token:
+    name: Check NPM Token
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+    steps:
+      - name: Check NPM_TOKEN is set
+        if: ${{ env.NPM_TOKEN == '' }}
+        run: |
+          echo "NPM_TOKEN secret is not set in this repository."
+          echo "Add it under Settings > Secrets and variables > Actions."
+          exit 1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.x"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Validate token with npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm whoami
+          npm ping

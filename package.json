@@ -1,26 +1,24 @@
 {
   "name": "create-nttb",
-  "version": "5.0.7",
+  "version": "6.0.0",
   "description": "An opinionated Next.js, TypeScript, and Tailwind boilerplate using Atomic Design Methodology for presentation components.",
   "license": "ISC",
   "readme": "README.md",
   "engines": {
-    "node": ">=20.0.0",
-    "npm": ">=10.0.0"
+    "node": ">=24.0.0",
+    "npm": ">=11.0.0"
   },
   "scripts": {
-    "build:cli": "npx tsc -p tsconfig.json",
-    "type-check": "npx tsc --noEmit",
-    "test:cli": "jest",
+    "build:cli": "tsc -p tsconfig.json",
+    "type-check": "tsc --noEmit",
+    "test:cli": "vitest run bin/*.test.ts",
     "format": "prettier --write ."
   },
   "devDependencies": {
-    "@types/jest": "30.0.0",
-    "@types/node": "26.1.1",
-    "jest": "30.4.2",
-    "prettier": "3.9.5",
-    "ts-jest": "29.4.11",
-    "typescript": "6.0.3"
+    "@types/node": "26.6.11",
+    "prettier": "3.10.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   },
   "bin": {
     "create-nttb": "./dist/index.js"

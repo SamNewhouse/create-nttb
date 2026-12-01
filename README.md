@@ -66,7 +66,6 @@ This syncs the app’s `package.json` with the current `create-nttb` template, t
 - **Next.js 16** - React framework providing server-side rendering, routing, and App Router API routes.
 - **Tailwind CSS** - Utility-first CSS framework and PostCSS integration for rapid styling.
 - **TypeScript** - Static typing for better developer experience and fewer runtime errors.
-- **Jest + ts-jest** - Unit testing with full TypeScript support.
 - **Prettier** - Automated code formatter enforcing consistent style.
 
 ---
@@ -138,7 +137,6 @@ These files are generated at request time in production with incremental revalid
 - [TypeScript](https://www.typescriptlang.org/)
 - [Tailwind CSS](https://tailwindcss.com/)
 - [Prettier Documentation](https://prettier.io/docs/en/index.html)
-- [Jest](https://jestjs.io/)
 
 ---
 

@@ -14,8 +14,10 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "types": ["node", "jest"],
-    "isolatedModules": true
+    "types": ["node"],
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": ["bin/**/*"],
   "exclude": ["node_modules", "dist", "template"]

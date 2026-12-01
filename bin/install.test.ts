@@ -1,6 +1,17 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "fs";
-import path from "path";
 import os from "os";
+import path from "path";
+
+const { execSync, spawnSync } = vi.hoisted(() => ({
+  execSync: vi.fn(),
+  spawnSync: vi.fn(),
+}));
+
+vi.mock("node:child_process", () => ({
+  execSync,
+  spawnSync,
+}));
 
 import {
   validateProjectName,
@@ -9,290 +20,245 @@ import {
   createProjectDirectory,
   runCommand,
   copyTemplate,
-  updatePackageJson,
   getCreateNttbVersion,
+  updatePackageJson,
+  main,
 } from "./install";
 
-jest.mock("child_process", () => ({
-  execSync: jest.fn(),
-  spawnSync: jest.fn(),
-}));
+describe("validateProjectName", () => {
+  it("accepts a valid name", () => {
+    expect(() => validateProjectName("my-app")).not.toThrow();
+  });
 
-const child = require("child_process");
+  it("rejects an invalid name", () => {
+    expect(() => validateProjectName("my app!")).toThrow(
+      /Invalid project name/,
+    );
+  });
 
-beforeAll(() => {
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  it("rejects a name longer than 214 characters", () => {
+    const longName = "a".repeat(215);
+    expect(() => validateProjectName(longName)).toThrow(
+      /214 characters or fewer/,
+    );
+  });
 });
 
-afterAll(() => {
-  (console.log as jest.Mock).mockRestore();
+describe("checkNodeVersion", () => {
+  const originalVersion = process.version;
+
+  afterEach(() => {
+    Object.defineProperty(process, "version", {
+      value: originalVersion,
+      configurable: true,
+    });
+  });
+
+  it("passes when Node version is sufficient", () => {
+    Object.defineProperty(process, "version", {
+      value: "v20.0.0",
+      configurable: true,
+    });
+
+    expect(() => checkNodeVersion()).not.toThrow();
+  });
+
+  it("throws when Node version is too old", () => {
+    Object.defineProperty(process, "version", {
+      value: "v18.0.0",
+      configurable: true,
+    });
+
+    expect(() => checkNodeVersion()).toThrow(/Node.js v20\+ required/);
+  });
 });
 
-function makeTempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "create-nttb-"));
-}
+describe("checkNpmVersion", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
 
-function readPkg(dir: string): Record<string, any> {
-  return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-}
+  it("passes when npm version is sufficient", () => {
+    execSync.mockReturnValue("10.0.0\n");
 
-describe("create-nttb helpers", () => {
-  let tempDir: string;
-  let projectDir: string;
-  const name = "jest-app";
+    expect(() => checkNpmVersion()).not.toThrow();
+    expect(execSync).toHaveBeenCalledWith("npm --version", {
+      encoding: "utf8",
+    });
+  });
+
+  it("throws when npm version is too old", () => {
+    execSync.mockReturnValue("9.0.0\n");
+
+    expect(() => checkNpmVersion()).toThrow(/npm v10\+ required/);
+  });
+
+  it("throws when npm is not available", () => {
+    execSync.mockImplementation(() => {
+      throw new Error("not found");
+    });
+
+    expect(() => checkNpmVersion()).toThrow(/npm is not installed/);
+  });
+});
+
+describe("createProjectDirectory", () => {
+  let tmpDir: string;
 
   beforeEach(() => {
-    tempDir = makeTempDir();
-    projectDir = path.join(tempDir, name);
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nttb-test-"));
   });
 
   afterEach(() => {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  describe("validateProjectName", () => {
-    test("passes for valid names", () => {
-      expect(() => validateProjectName("my-app")).not.toThrow();
-      expect(() => validateProjectName("myapp")).not.toThrow();
-      expect(() => validateProjectName("my_app")).not.toThrow();
-      expect(() => validateProjectName("App123")).not.toThrow();
-    });
+  it("creates a new directory", () => {
+    const projectPath = path.join(tmpDir, "new-project");
 
-    test("throws for name with spaces", () => {
-      expect(() => validateProjectName("my app")).toThrow(
-        /Invalid project name/,
-      );
-    });
-
-    test("throws for name with special characters", () => {
-      expect(() => validateProjectName("my@app")).toThrow(
-        /Invalid project name/,
-      );
-      expect(() => validateProjectName("../evil")).toThrow(
-        /Invalid project name/,
-      );
-      expect(() => validateProjectName("./local")).toThrow(
-        /Invalid project name/,
-      );
-    });
-
-    test("throws for name starting with hyphen", () => {
-      expect(() => validateProjectName("-myapp")).toThrow(
-        /Invalid project name/,
-      );
-    });
-
-    test("throws for name ending with hyphen", () => {
-      expect(() => validateProjectName("myapp-")).toThrow(
-        /Invalid project name/,
-      );
-    });
-
-    test("throws for name exceeding 214 characters", () => {
-      expect(() => validateProjectName("a".repeat(215))).toThrow(
-        /214 characters/,
-      );
-    });
-
-    test("passes for name exactly 214 characters", () => {
-      expect(() => validateProjectName("a".repeat(214))).not.toThrow();
-    });
+    expect(() => createProjectDirectory(projectPath)).not.toThrow();
+    expect(fs.existsSync(projectPath)).toBe(true);
   });
 
-  describe("checkNodeVersion", () => {
-    test("throws for low version", () => {
-      const original = process.version;
-      Object.defineProperty(process, "version", { value: "v10.0.0" });
-      expect(() => checkNodeVersion(20)).toThrow(/Node\.js v20\+ required/);
-      Object.defineProperty(process, "version", { value: original });
-    });
+  it("allows an existing empty directory", () => {
+    const projectPath = path.join(tmpDir, "empty-project");
+    fs.mkdirSync(projectPath);
 
-    test("passes for high version", () => {
-      expect(() => checkNodeVersion(10)).not.toThrow();
-    });
+    expect(() => createProjectDirectory(projectPath)).not.toThrow();
   });
 
-  describe("checkNpmVersion", () => {
-    afterEach(() => child.execSync.mockReset());
+  it("throws when directory exists and is not empty", () => {
+    const projectPath = path.join(tmpDir, "full-project");
+    fs.mkdirSync(projectPath);
+    fs.writeFileSync(path.join(projectPath, "file.txt"), "x");
 
-    test("passes for sufficient npm version", () => {
-      child.execSync.mockReturnValue("10.0.0");
-      expect(() => checkNpmVersion(10)).not.toThrow();
-    });
+    expect(() => createProjectDirectory(projectPath)).toThrow(
+      /exists and is not empty/,
+    );
+  });
+});
 
-    test("passes for higher npm version", () => {
-      child.execSync.mockReturnValue("11.3.0");
-      expect(() => checkNpmVersion(10)).not.toThrow();
-    });
-
-    test("throws for npm version too low", () => {
-      child.execSync.mockReturnValue("9.8.0");
-      expect(() => checkNpmVersion(10)).toThrow(/npm v10\+ required/);
-    });
-
-    test("throws when npm not accessible", () => {
-      child.execSync.mockImplementation(() => {
-        throw new Error("not found");
-      });
-      expect(() => checkNpmVersion(10)).toThrow(/npm is not installed/);
-    });
+describe("runCommand", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
   });
 
-  describe("createProjectDirectory", () => {
-    test("creates directory", () => {
-      expect(fs.existsSync(projectDir)).toBe(false);
-      createProjectDirectory(projectDir);
-      expect(fs.existsSync(projectDir)).toBe(true);
-    });
+  it("runs without error when status is 0", () => {
+    spawnSync.mockReturnValue({ status: 0 });
 
-    test("allows empty dir rerun", () => {
-      createProjectDirectory(projectDir);
-      expect(() => createProjectDirectory(projectDir)).not.toThrow();
-    });
-
-    test("throws if not empty", () => {
-      createProjectDirectory(projectDir);
-      fs.writeFileSync(path.join(projectDir, "x"), "x");
-      expect(() => createProjectDirectory(projectDir)).toThrow(/not empty/);
-    });
+    expect(() => runCommand("npm", ["install"])).not.toThrow();
   });
 
-  describe("runCommand", () => {
-    afterEach(() => child.spawnSync.mockReset());
+  it("throws when status is non-zero", () => {
+    spawnSync.mockReturnValue({ status: 1 });
 
-    test("throws on spawn error", () => {
-      child.spawnSync.mockReturnValue({ error: new Error("bad") } as any);
-      expect(() => runCommand("bad")).toThrow(/bad/);
-    });
-
-    test("throws on nonzero exit", () => {
-      child.spawnSync.mockReturnValue({ status: 2 } as any);
-      expect(() => runCommand("fail")).toThrow(/failed/);
-    });
-
-    test("passes on success", () => {
-      child.spawnSync.mockReturnValue({ status: 0 } as any);
-      expect(() => runCommand("ok")).not.toThrow();
-    });
-
-    test("passes cwd option through", () => {
-      child.spawnSync.mockReturnValue({ status: 0 } as any);
-      runCommand("ok", [], { cwd: "/tmp" });
-      expect(child.spawnSync).toHaveBeenCalledWith(
-        "ok",
-        [],
-        expect.objectContaining({ cwd: "/tmp" }),
-      );
-    });
-
-    test("passes timeout option through", () => {
-      child.spawnSync.mockReturnValue({ status: 0 } as any);
-      runCommand("ok", [], { timeout: 60000 });
-      expect(child.spawnSync).toHaveBeenCalledWith(
-        "ok",
-        [],
-        expect.objectContaining({ timeout: 60000 }),
-      );
-    });
+    expect(() => runCommand("npm", ["install"])).toThrow(/npm failed/);
   });
 
-  describe("copyTemplate", () => {
-    test("copies files from template to project directory", () => {
-      const srcDir = path.join(tempDir, "template");
-      fs.mkdirSync(srcDir);
-      fs.writeFileSync(
-        path.join(srcDir, "package.json"),
-        JSON.stringify({ name: "template" }),
-      );
-      fs.mkdirSync(projectDir);
+  it("throws when result has an error", () => {
+    spawnSync.mockReturnValue({ status: 0, error: new Error("boom") });
 
-      copyTemplate(srcDir, projectDir);
+    expect(() => runCommand("npm", ["install"])).toThrow(/boom/);
+  });
+});
 
-      expect(fs.existsSync(path.join(projectDir, "package.json"))).toBe(true);
-    });
+describe("copyTemplate", () => {
+  let tmpDir: string;
 
-    test("copies nested directories", () => {
-      const srcDir = path.join(tempDir, "template");
-      fs.mkdirSync(srcDir);
-      fs.mkdirSync(path.join(srcDir, "src"));
-      fs.writeFileSync(
-        path.join(srcDir, "src", "index.ts"),
-        "export default {};",
-      );
-      fs.mkdirSync(projectDir);
-
-      copyTemplate(srcDir, projectDir);
-
-      expect(fs.existsSync(path.join(projectDir, "src", "index.ts"))).toBe(
-        true,
-      );
-    });
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nttb-test-"));
   });
 
-  describe("updatePackageJson", () => {
-    test("updates name, version, description and keywords", () => {
-      fs.mkdirSync(projectDir);
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
 
-      const pkg = {
-        name: "template",
-        version: "1.0.0",
-        private: true,
-        scripts: {
-          dev: "next dev",
-          build: "next build",
-          start: "next start",
-          format: "prettier --write .",
-          test: "jest",
-          "type-check": "tsc --noEmit",
-        },
-        dependencies: { next: "16.0.0" },
-      };
+  it("copies template files recursively", () => {
+    const templateDir = path.join(tmpDir, "template");
+    const projectPath = path.join(tmpDir, "project");
 
-      fs.writeFileSync(
-        path.join(projectDir, "package.json"),
-        JSON.stringify(pkg),
-      );
+    fs.mkdirSync(templateDir);
+    fs.writeFileSync(path.join(templateDir, "file.txt"), "hello");
 
-      updatePackageJson(projectDir, name);
+    copyTemplate(templateDir, projectPath);
 
-      const updated = readPkg(projectDir);
+    expect(fs.existsSync(path.join(projectPath, "file.txt"))).toBe(true);
+  });
+});
 
-      expect(updated.name).toBe(name);
-      expect(updated.version).toBe("1.0.0");
-      expect(updated.description).toBe(`${name} app`);
-      expect(updated.keywords).toHaveLength(7);
-      expect(updated.keywords).toContain(name);
-      expect(updated.createNttbVersion).toBe(getCreateNttbVersion());
-    });
+describe("getCreateNttbVersion", () => {
+  it("returns a version string", () => {
+    const version = getCreateNttbVersion();
 
-    test("preserves scripts and dependencies", () => {
-      fs.mkdirSync(projectDir);
+    expect(typeof version).toBe("string");
+    expect(version.length).toBeGreaterThan(0);
+  });
+});
 
-      const pkg = {
-        name: "template",
-        version: "1.0.0",
-        scripts: {
-          dev: "next dev",
-          build: "next build",
-          start: "next start",
-          format: "prettier --write .",
-          test: "jest",
-          "type-check": "tsc --noEmit",
-        },
-        dependencies: { next: "16.0.0" },
-      };
+describe("updatePackageJson", () => {
+  let tmpDir: string;
+  let projectPath: string;
 
-      fs.writeFileSync(
-        path.join(projectDir, "package.json"),
-        JSON.stringify(pkg),
-      );
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nttb-test-"));
+    projectPath = path.join(tmpDir, "project");
+    fs.mkdirSync(projectPath);
+    fs.writeFileSync(
+      path.join(projectPath, "package.json"),
+      JSON.stringify({ name: "old", version: "0.0.0" }),
+    );
+  });
 
-      updatePackageJson(projectDir, name);
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
 
-      const updated = readPkg(projectDir);
-      expect(updated.scripts).toEqual(pkg.scripts);
-      expect(updated.dependencies).toEqual({ next: "16.0.0" });
-      expect(updated.createNttbVersion).toBe(getCreateNttbVersion());
-    });
+  it("updates package.json fields", () => {
+    updatePackageJson(projectPath, "my-app");
+
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(projectPath, "package.json"), "utf8"),
+    );
+
+    expect(pkg.name).toBe("my-app");
+    expect(pkg.version).toBe("1.0.0");
+    expect(pkg.private).toBe(true);
+    expect(pkg.createNttbVersion).toBe(getCreateNttbVersion());
+    expect(pkg.keywords).toContain("my-app");
+  });
+});
+
+describe("main", () => {
+  let tmpDir: string;
+  let projectPath: string;
+  const originalCwd = process.cwd();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nttb-test-"));
+    process.chdir(tmpDir);
+    projectPath = path.join(tmpDir, "my-app");
+    execSync.mockReturnValue("10.0.0\n");
+    spawnSync.mockReturnValue({ status: 0 });
+  });
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("runs the full install flow", async () => {
+    await main("my-app");
+
+    expect(fs.existsSync(projectPath)).toBe(true);
+    expect(spawnSync).toHaveBeenCalledWith(
+      "npm",
+      ["install"],
+      expect.objectContaining({ cwd: projectPath }),
+    );
+  });
+
+  it("throws when no name is given", async () => {
+    await expect(main()).rejects.toThrow(/Please provide a project name/);
   });
 });

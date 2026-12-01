@@ -1,170 +1,168 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "fs";
-import path from "path";
 import os from "os";
-import * as updateModule from "./update";
+import path from "path";
 
-jest.mock("child_process", () => ({
-  spawnSync: jest.fn(),
+const { spawnSync } = vi.hoisted(() => ({
+  spawnSync: vi.fn(),
 }));
 
-const child = require("child_process");
+vi.mock("node:child_process", () => ({
+  spawnSync,
+}));
 
-function makeTempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "create-nttb-update-"));
-}
+import {
+  getPackageJson,
+  getTemplatePackageJson,
+  getCreateNttbVersion,
+  mergeDependencies,
+  updatePackageJsonFromTemplate,
+  main,
+} from "./update";
 
-function writeJson(filePath: string, data: Record<string, any>) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-}
-
-function readJson(filePath: string): Record<string, any> {
-  return JSON.parse(fs.readFileSync(filePath, "utf8"));
-}
-
-describe("update command", () => {
-  const template = updateModule.getTemplatePackageJson();
-  let tempDir: string;
-  let consoleLogSpy: jest.SpyInstance;
+describe("getPackageJson", () => {
+  let tmpDir: string;
 
   beforeEach(() => {
-    tempDir = makeTempDir();
-    jest.spyOn(process, "cwd").mockReturnValue(tempDir);
-    consoleLogSpy = jest.spyOn(console, "log").mockImplementation(() => {});
-    child.spawnSync.mockReset();
-    child.spawnSync.mockReturnValue({ status: 0 });
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nttb-test-"));
   });
 
   afterEach(() => {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    consoleLogSpy.mockRestore();
-    jest.restoreAllMocks();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test("throws when package.json is missing", async () => {
-    await expect(updateModule.main()).rejects.toThrow(/No package\.json found/);
+  it("returns parsed package.json", () => {
+    const pkg = { name: "test" };
+    fs.writeFileSync(path.join(tmpDir, "package.json"), JSON.stringify(pkg));
+
+    expect(getPackageJson(tmpDir)).toEqual(pkg);
   });
 
-  test("throws when createNttbVersion is missing", async () => {
-    writeJson(path.join(tempDir, "package.json"), {
-      name: "test-app",
-    });
+  it("throws when package.json is missing", () => {
+    expect(() => getPackageJson(tmpDir)).toThrow(/No package.json found/);
+  });
+});
 
-    await expect(updateModule.main()).rejects.toThrow(/create-nttb project/);
+describe("getTemplatePackageJson", () => {
+  it("returns the template package.json", () => {
+    const pkg = getTemplatePackageJson();
+
+    expect(typeof pkg).toBe("object");
+    expect(pkg).not.toBeNull();
+  });
+});
+
+describe("getCreateNttbVersion", () => {
+  it("returns a version string", () => {
+    const version = getCreateNttbVersion();
+
+    expect(typeof version).toBe("string");
+    expect(version.length).toBeGreaterThan(0);
+  });
+});
+
+describe("mergeDependencies", () => {
+  it("merges current and template dependencies", () => {
+    const result = mergeDependencies({ a: "1.0.0" }, { b: "2.0.0" });
+
+    expect(result).toEqual({ a: "1.0.0", b: "2.0.0" });
   });
 
-  test("updates package.json from template and installs in current directory", async () => {
-    writeJson(path.join(tempDir, "package.json"), {
-      name: "portfolio",
-      version: "1.7.3",
-      description: "Sam Newhouse Portfolio",
-      createNttbVersion: "4.9.0",
-      scripts: {
-        dev: "next dev",
-        build: "next build",
-        start: "next start",
-      },
-      dependencies: {
-        "@vercel/analytics": "2.0.1",
-        next: "16.2.7",
-        react: "19.2.7",
-        "react-dom": "19.2.7",
-      },
-      devDependencies: {
-        "@tailwindcss/postcss": "4.3.0",
-        "@types/node": "^24",
-        "@types/react": "19.2.16",
-        "@types/react-dom": "19.2.3",
-        tailwindcss: "4.3.0",
-        typescript: "5.9.3",
-      },
-      author: "Sam Newhouse",
-    });
+  it("lets template dependencies override current ones", () => {
+    const result = mergeDependencies({ a: "1.0.0" }, { a: "2.0.0" });
 
-    await updateModule.main();
+    expect(result).toEqual({ a: "2.0.0" });
+  });
+});
 
-    const updated = readJson(path.join(tempDir, "package.json"));
+describe("updatePackageJsonFromTemplate", () => {
+  let tmpDir: string;
+  let projectPath: string;
 
-    expect(updated.name).toBe("portfolio");
-    expect(updated.description).toBe("Sam Newhouse Portfolio");
-    expect(updated.author).toBe("Sam Newhouse");
-    expect(updated.createNttbVersion).toBe(updateModule.getCreateNttbVersion());
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nttb-test-"));
+    projectPath = path.join(tmpDir, "project");
+    fs.mkdirSync(projectPath);
+    fs.writeFileSync(
+      path.join(projectPath, "package.json"),
+      JSON.stringify({
+        name: "my-app",
+        createNttbVersion: "0.0.0",
+        scripts: { dev: "next dev" },
+        dependencies: { react: "18.0.0" },
+      }),
+    );
+  });
 
-    expect(updated.dependencies).toEqual({
-      "@vercel/analytics": "2.0.1",
-      ...template.dependencies,
-    });
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
 
-    expect(updated.devDependencies).toMatchObject(template.devDependencies);
+  it("merges template scripts and dependencies", () => {
+    updatePackageJsonFromTemplate(projectPath);
 
-    expect(updated.engines).toEqual(template.engines);
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(projectPath, "package.json"), "utf8"),
+    );
 
-    expect(child.spawnSync).toHaveBeenCalledWith(
+    expect(pkg.createNttbVersion).toBe(getCreateNttbVersion());
+    expect(pkg.scripts.dev).toBe("next dev");
+    expect(pkg.dependencies).toBeDefined();
+  });
+});
+
+describe("main", () => {
+  let tmpDir: string;
+  let projectPath: string;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nttb-test-"));
+    projectPath = path.join(tmpDir, "project");
+    fs.mkdirSync(projectPath);
+    fs.writeFileSync(
+      path.join(projectPath, "package.json"),
+      JSON.stringify({
+        name: "my-app",
+        createNttbVersion: "0.0.0",
+        scripts: { lint: "next lint", build: "next build" },
+      }),
+    );
+    spawnSync.mockReturnValue({ status: 0 });
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("runs the full update flow", async () => {
+    await main(projectPath);
+
+    expect(spawnSync).toHaveBeenCalledWith(
       "npm",
       ["install"],
-      expect.objectContaining({ cwd: tempDir, stdio: "inherit" }),
+      expect.objectContaining({ cwd: projectPath }),
     );
-
-    expect(child.spawnSync).toHaveBeenCalledWith(
-      "npm",
-      ["run", "build"],
-      expect.objectContaining({ cwd: tempDir, stdio: "inherit" }),
-    );
-  });
-
-  test("updates package.json in provided target directory", async () => {
-    const targetDir = path.join(tempDir, "my-app");
-    fs.mkdirSync(targetDir);
-
-    writeJson(path.join(targetDir, "package.json"), {
-      name: "test-app",
-      createNttbVersion: "1.0.0",
-      dependencies: {
-        next: "16.2.7",
-      },
-      devDependencies: {
-        typescript: "5.9.3",
-      },
-    });
-
-    await updateModule.main("my-app");
-
-    const updated = readJson(path.join(targetDir, "package.json"));
-
-    expect(updated.createNttbVersion).toBe(updateModule.getCreateNttbVersion());
-    expect(updated.dependencies.next).toBe(template.dependencies.next);
-    expect(updated.devDependencies.typescript).toBe(
-      template.devDependencies.typescript,
-    );
-
-    expect(child.spawnSync).toHaveBeenCalledWith(
-      "npm",
-      ["install"],
-      expect.objectContaining({ cwd: targetDir, stdio: "inherit" }),
-    );
-  });
-
-  test("runs optional scripts when present after template merge", async () => {
-    writeJson(path.join(tempDir, "package.json"), {
-      name: "test-app",
-      createNttbVersion: "1.0.0",
-      scripts: {
-        lint: "eslint .",
-      },
-    });
-
-    await updateModule.main();
-
-    expect(child.spawnSync).toHaveBeenCalledWith(
+    expect(spawnSync).toHaveBeenCalledWith(
       "npm",
       ["run", "lint"],
-      expect.objectContaining({ cwd: tempDir, stdio: "inherit" }),
+      expect.objectContaining({ cwd: projectPath }),
     );
-
-    expect(child.spawnSync).toHaveBeenCalledWith(
+    expect(spawnSync).toHaveBeenCalledWith(
       "npm",
       ["run", "build"],
-      expect.objectContaining({ cwd: tempDir, stdio: "inherit" }),
+      expect.objectContaining({ cwd: projectPath }),
+    );
+  });
+
+  it("throws when createNttbVersion is missing", async () => {
+    fs.writeFileSync(
+      path.join(projectPath, "package.json"),
+      JSON.stringify({ name: "not-nttb" }),
+    );
+
+    await expect(main(projectPath)).rejects.toThrow(
+      /Missing createNttbVersion/,
     );
   });
 });

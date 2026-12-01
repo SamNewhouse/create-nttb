@@ -1,6 +1,7 @@
-import { execSync, spawnSync, SpawnSyncOptions } from "child_process";
 import path from "path";
 import fs from "fs";
+import { execSync, spawnSync } from "child_process";
+import type { SpawnSyncOptions } from "child_process";
 
 function writeLine(msg: string): void {
   const width = process.stdout.columns || 80;

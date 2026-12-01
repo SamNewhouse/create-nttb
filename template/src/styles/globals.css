@@ -6,6 +6,10 @@
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
+@theme {
+  --color-brand-gray: #111111;
+}
+
 body,
 input,
 textarea,

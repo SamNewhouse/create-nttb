@@ -9,7 +9,6 @@ on:
       - "package.json"
       - "package-lock.json"
       - "tsconfig.json"
-      - "jest.config.js"
       - ".github/workflows/ci-cli.yml"
 
 permissions:
@@ -21,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: ["20.x", "24.x"]
+        node: ["24.x", "26.x"]
 
     steps:
       - name: Checkout repository
@@ -31,6 +30,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ matrix.node }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ matrix.node }}-
 
       - name: Install dependencies
         run: npm ci

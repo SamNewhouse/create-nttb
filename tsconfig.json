@@ -1,9 +1,9 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2023",
     "module": "nodenext",
     "moduleResolution": "nodenext",
-    "lib": ["ES2020"],
+    "lib": ["ES2023"],
     "outDir": "./dist",
     "rootDir": "./bin",
     "strict": true,
@@ -14,8 +14,8 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "types": ["node", "jest"],
-    "isolatedModules": true
+    "types": ["node"],
+    "isolatedModules": true,
   },
   "include": ["bin/**/*"],
   "exclude": ["node_modules", "dist", "template"]

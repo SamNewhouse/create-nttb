@@ -1,9 +1,9 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2023",
     "module": "nodenext",
     "moduleResolution": "nodenext",
-    "lib": ["ES2020"],
+    "lib": ["ES2023"],
     "outDir": "./dist",
     "rootDir": "./bin",
     "strict": true,

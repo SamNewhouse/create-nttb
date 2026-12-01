@@ -23,7 +23,7 @@ import {
   getCreateNttbVersion,
   updatePackageJson,
   main,
-} from "./install.ts";
+} from "./install";
 
 describe("validateProjectName", () => {
   it("accepts a valid name", () => {

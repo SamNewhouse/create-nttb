@@ -18,7 +18,7 @@ import {
   mergeDependencies,
   updatePackageJsonFromTemplate,
   main,
-} from "./update.ts";
+} from "./update";
 
 describe("getPackageJson", () => {
   let tmpDir: string;

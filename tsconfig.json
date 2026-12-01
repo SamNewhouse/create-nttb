@@ -16,8 +16,6 @@
     "sourceMap": true,
     "types": ["node"],
     "isolatedModules": true,
-    "allowImportingTsExtensions": true,
-    "noEmit": true
   },
   "include": ["bin/**/*"],
   "exclude": ["node_modules", "dist", "template"]

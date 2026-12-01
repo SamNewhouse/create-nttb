@@ -16,7 +16,7 @@ vi.mock("./update.ts", () => ({
   main: updateMain,
 }));
 
-import { main } from "./index.ts";
+import { main } from "./index";
 
 describe("index main", () => {
   const originalArgv = process.argv;
